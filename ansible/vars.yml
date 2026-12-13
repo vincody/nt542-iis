@@ -1,0 +1,20 @@
+---
+# Default values. Override on the command line, e.g.  -e '{"cis_part":[7]}'
+cis_remote_dir: 'C:\cis\automation'
+cis_remote_out: 'C:\cis\out'
+
+# Scope: leave all empty for the project scope (Level 1 + the chosen Level 2 items)
+cis_part: []        # e.g. [7] or [4, 6]
+cis_level: []       # [1] or [2]
+cis_id: []          # e.g. ["3.10", "7.4"]  (strings, keep the quotes)
+cis_all: false
+cis_menu: true      # ask when no scope is given; false = project scope without asking
+
+cis_label: ""
+
+# remediate.yml only
+cis_apply: false       # false = preview (-WhatIf), nothing is changed
+cis_waves: [1, 2]
+cis_high_risk: false   # true also runs wave 3 (3.10, 4.7, 7.4, 7.5) without asking
+cis_reboot: true       # reboot when SCHANNEL was changed
+cis_log_dir: 'D:\IISLogs'

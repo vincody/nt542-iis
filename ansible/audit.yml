@@ -1,0 +1,16 @@
+---
+# Read-only check on the EC2 server.
+- name: CIS IIS 10 audit
+  hosts: iis
+  gather_facts: false
+  vars_files:
+    - vars.yml
+  tasks:
+    - name: Scope
+      ansible.builtin.include_tasks: tasks/menu.yml
+
+    - name: Audit
+      ansible.builtin.include_tasks: tasks/run-cis.yml
+      vars:
+        cis_script: Audit.ps1
+        cis_options: {}

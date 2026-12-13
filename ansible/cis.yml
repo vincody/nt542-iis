@@ -1,0 +1,64 @@
+---
+# One command for the demo: asks what to do, which scope, and (for remediate) how.
+#   ansible-playbook -i inventory.ini cis.yml
+# Pressing Enter everywhere is safe: a read-only audit of the project scope.
+- name: CIS IIS 10
+  hosts: iis
+  gather_facts: false
+  vars_files:
+    - vars.yml
+  tasks:
+    - name: Action
+      ansible.builtin.pause:
+        prompt: |
+
+          Ban muon lam gi?
+            1) Audit      (chi kiem tra, khong sua)
+            2) Remediate  (sua cac muc FAIL)
+          Chon (Enter = 1)
+      register: cis_action
+      run_once: true
+
+    - name: Check the action
+      ansible.builtin.assert:
+        that: cis_action.user_input | trim in ['', '1', '2']
+        fail_msg: "Lua chon khong hop le: {{ cis_action.user_input }}"
+        quiet: true
+
+    - name: Scope
+      ansible.builtin.include_tasks: tasks/menu.yml
+
+    - name: Audit
+      ansible.builtin.include_tasks: tasks/run-cis.yml
+      vars:
+        cis_script: Audit.ps1
+        cis_options: {}
+      when: cis_action.user_input | trim != '2'
+
+    - name: Remediate
+      when: cis_action.user_input | trim == '2'
+      block:
+        - name: Preview or apply
+          ansible.builtin.pause:
+            prompt: |
+
+              Sua that tren may chu? Go "yes" de sua, Enter de chi xem truoc
+          register: cis_ask_apply
+          run_once: true
+
+        - name: High risk wave
+          ansible.builtin.pause:
+            prompt: |
+
+              Gom ca dot rui ro cao (3.10, 4.7, 7.4, 7.5)? Go "yes" de gom, Enter de bo qua
+          register: cis_ask_risk
+          run_once: true
+
+        # only the exact word "yes" turns these on
+        - name: Remember the answers
+          ansible.builtin.set_fact:
+            cis_apply: "{{ cis_ask_apply.user_input | trim | lower == 'yes' }}"
+            cis_high_risk: "{{ cis_ask_risk.user_input | trim | lower == 'yes' }}"
+
+        - name: Run remediation
+          ansible.builtin.include_tasks: tasks/remediate.yml

@@ -48,4 +48,4 @@ if ($InstallWebDav) {
 }
 
 Write-Host ''
-Write-Host 'Baseline seeded. Snapshot the VM, then run: .\IIS-CIS.ps1 -Mode Audit -Label before' -ForegroundColor Green
+Write-Host 'Baseline seeded. Snapshot the VM, then run: ..\Audit.ps1 -Label before' -ForegroundColor Green

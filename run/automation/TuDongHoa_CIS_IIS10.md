@@ -1,10 +1,8 @@
 # Tự động hóa CIS Microsoft IIS 10: Audit → Remediate → Report
 
-> File này đi kèm `..\manual\HuongDan_CIS_IIS10.md`. Hướng dẫn kia mô tả **từng tiêu chí riêng lẻ**; file này nói về **cách chạy tự động**, theo hai kiểu dùng chung một bộ code:
-> - **Chạy một lần cả 7 phần:** `scripts\IIS-CIS.ps1`.
-> - **Chạy riêng từng phần (1 đến 7):** mỗi phần có thư mục riêng với `Audit.ps1` và `Remediate.ps1`.
+> File này đi kèm `..\manual\HuongDan_CIS_IIS10.md`. Hướng dẫn kia mô tả **từng tiêu chí riêng lẻ**; file này nói về **cách chạy tự động**: chỉ có hai file để chạy là `Audit.ps1` và `Remediate.ps1`, chúng gọi các file nhỏ trong `checks\` (mỗi tiêu chí một file).
 >
-> **Mức kiểm chứng (đọc kỹ):** toàn bộ script đã được (1) kiểm tra cú pháp trên Windows PowerShell 5.1 và (2) chạy thử trên **IIS và registry giả lập** (mock): từng phần (Audit rồi Remediate rồi Audit lại), script chạy một lần (Audit → Remediate đợt 1, 2, 3 → Audit lại → Report), `-WhatIf`, id không tồn tại, và phần 6 (chỉ có mục Manual). Nó **chưa được chạy trên một máy IIS thật**; việc các lệnh `WebAdministration` thật có hành xử đúng như mô phỏng hay không thì chỉ chạy trên VM mới biết. **Hãy snapshot VM trước khi chạy Remediate.**
+> **Mức kiểm chứng (đọc kỹ):** toàn bộ script đã được (1) kiểm tra cú pháp trên Windows PowerShell 5.1 và (2) chạy thử trên **IIS và registry giả lập** (mock): từng phần (Audit rồi Remediate rồi Audit lại), script chạy một lần (Audit → Remediate đợt 1, 2, 3 → Audit lại → Report), `-WhatIf`, id không tồn tại, và phần 6 (chỉ có mục Manual). Báo cáo của các thành viên có ghi lại các lần chạy `Audit.ps1` / `Remediate.ps1` trên máy IIS thật (VM, AWS EC2), nhưng theo cấu trúc thư mục cũ (mỗi phần một thư mục). **Cấu trúc hiện tại chưa có ghi nhận chạy trên máy IIS thật.** **Hãy snapshot VM trước khi chạy Remediate.**
 
 > ## ⚠️ Cảnh báo: KHÔNG chạy trên máy chính
 >
@@ -22,14 +20,14 @@
 |---|---|---|---|
 | **Audit** (`Audit.ps1`) | Kiểm tra, đánh giá | Chỉ **đọc** cấu hình và so với khuyến nghị CIS: mỗi mục ra `PASS` (đạt) hoặc `FAIL` (không đạt) | **Không** |
 | **Remediate** (`Remediate.ps1`) | Khắc phục, sửa lỗi | **Sửa** các mục `FAIL` cho đúng khuyến nghị, rồi kiểm tra lại ngay từng mục vừa sửa | **Có** |
-| **checks** (`checks.ps1`) | Danh sách định nghĩa tiêu chí | Chỉ là "sách công thức": mỗi tiêu chí kiểm tra bằng gì, sửa bằng gì. Bạn **không chạy** file này, `Audit.ps1` và `Remediate.ps1` đọc nó | Không |
+| **checks** (`checks\<phần>\<id>-<tên>.ps1`) | Định nghĩa tiêu chí, mỗi file một tiêu chí | Mục đó kiểm tra bằng gì, sửa bằng gì. Bạn **không chạy** trực tiếp, `Audit.ps1` và `Remediate.ps1` đọc nó | Không |
 
 **Thứ tự đúng (Audit được chạy hai lần):**
 
 1. `Audit.ps1`: kiểm tra **trước khi sửa** → số liệu "trước" (baseline).
 2. `Remediate.ps1`: sửa các mục `FAIL` (có sao lưu trước, có hỏi xác nhận).
 3. `Audit.ps1` một lần nữa: kiểm tra **sau khi sửa** → số liệu "sau".
-4. So sánh "trước" và "sau" bằng `-Mode Report` (xem §4.1) để đưa vào báo cáo.
+4. So sánh "trước" và "sau" bằng `Audit.ps1 -BeforeCsv ... -AfterCsv ...` (xem §4.1) để đưa vào báo cáo.
 
 Lưu ý: `Remediate.ps1` có tự kiểm tra lại từng mục ngay sau khi sửa (ghi vào cột `After`), nhưng đó chỉ là bước xác nhận nhanh. Số liệu "sau" dùng cho báo cáo nên lấy từ lần chạy `Audit.ps1` thứ hai.
 
@@ -37,13 +35,13 @@ Lưu ý: `Remediate.ps1` có tự kiểm tra lại từng mục ngay sau khi s�
 
 ## 1. Ý tưởng
 
-Thay vì chạy lệnh rời rạc cho từng tiêu chí, bộ script có 3 chế độ (dùng chung cho script chạy một lần và script từng phần):
+Thay vì chạy lệnh rời rạc cho từng tiêu chí, bộ script có 3 việc:
 
 | Chế độ | Làm gì | Có sửa hệ thống không |
 |---|---|---|
 | `Audit` | Kiểm tra toàn bộ tiêu chí Automated trong phạm vi, ghi PASS/FAIL/N/A/ERROR, xuất báo cáo | **Không**, chỉ đọc |
 | `Remediate` | Sao lưu → sửa các mục FAIL **của đợt được chọn** → kiểm tra lại ngay → ghi Before/After | **Có** |
-| `Report` | Ghép hai file kết quả (trước và sau) thành báo cáo so sánh | Không |
+| `Audit` với `-BeforeCsv`, `-AfterCsv` | Ghép hai file kết quả (trước và sau) thành báo cáo so sánh | Không |
 
 Các tiêu chí **Manual** (14 mục) không tự sửa được; script chỉ liệt kê chúng thành dòng `MANUAL` trong báo cáo để báo cáo đủ 55 tiêu chí. Cách làm thủ công nằm trong `..\manual\HuongDan_CIS_IIS10.md`; để xem trạng thái các mục này dùng `manual\scripts\Check-ManualItems.ps1`.
 
@@ -77,29 +75,42 @@ Audit (baseline) → Remediate đợt 1 → kiểm tra site → Remediate đợt
 ```
 automation\
 ├── TuDongHoa_CIS_IIS10.md             (file này)
-├── scripts\
-│   ├── 00-Setup-Lab.ps1                dựng lab (một lần)
-│   ├── 01-Seed-Baseline.ps1            (tùy chọn) làm yếu cấu hình để có baseline
-│   ├── IIS-CIS.ps1                     CHẠY MỘT LẦN cả 7 phần: Audit / Remediate / Report
-│   └── Common.ps1                      bộ máy dùng chung (không chạy trực tiếp)
-├── 1-Basic\             checks.ps1  Audit.ps1  Remediate.ps1
-├── 2-AuthN-AuthZ\       checks.ps1  Audit.ps1  Remediate.ps1
-├── 3-ASPNET\            checks.ps1  Audit.ps1  Remediate.ps1
-├── 4-RequestFiltering\  checks.ps1  Audit.ps1  Remediate.ps1
-├── 5-Logging\           checks.ps1  Audit.ps1  Remediate.ps1
-├── 6-FTP\               checks.ps1  Audit.ps1  Remediate.ps1
-└── 7-TLS\               checks.ps1  Audit.ps1  Remediate.ps1
+├── Audit.ps1                          kiểm tra (chỉ đọc): gọi các file nhỏ trong checks\
+├── Remediate.ps1                      sửa: gọi các file nhỏ trong checks\
+├── checks\                            mỗi tiêu chí một file (55 file)
+│   ├── 1-Basic\             1.1 ... 1.7
+│   ├── 2-AuthN-AuthZ\       2.1 ... 2.8
+│   ├── 3-ASPNET\            3.1 ... 3.12
+│   ├── 4-RequestFiltering\  4.1 ... 4.11
+│   ├── 5-Logging\           5.1 ... 5.3
+│   ├── 6-FTP\               6.1, 6.2
+│   └── 7-TLS\               7.1 ... 7.12
+└── scripts\
+    ├── 00-Setup-Lab.ps1               dựng lab (một lần)
+    ├── 01-Seed-Baseline.ps1           (tùy chọn) làm yếu cấu hình để có baseline
+    └── Common.ps1                     bộ máy dùng chung (không chạy trực tiếp)
 ```
 
-### 2.1 Mỗi thư mục phần có gì
+### 2.1 Vai trò từng loại file
 
 | File | Vai trò | Sửa hệ thống? |
 |---|---|---|
-| `Audit.ps1` | Kiểm tra các mục Automated của phần đó, liệt kê các mục Manual thành dòng `MANUAL`, xuất báo cáo | **Không** |
-| `Remediate.ps1` | Sao lưu, sửa các mục FAIL của phần đó, kiểm tra lại, ghi Before/After | **Có** |
-| `checks.ps1` | **Định nghĩa** các tiêu chí của phần đó (một nguồn duy nhất). Không chạy trực tiếp; `Audit.ps1`, `Remediate.ps1` và `IIS-CIS.ps1` đều đọc file này | Không |
+| `Audit.ps1` | Kiểm tra các mục Automated trong phạm vi chọn, liệt kê mục Manual thành dòng `MANUAL`, xuất báo cáo | **Không** |
+| `Remediate.ps1` | Sao lưu, sửa các mục FAIL trong phạm vi chọn, kiểm tra lại, ghi Before/After | **Có** |
+| `checks\<phần>\<id>-<tên>.ps1` | **Định nghĩa** một tiêu chí. Không chạy trực tiếp; muốn chạy riêng mục đó dùng `-Id` | Không |
 
-Vì tất cả cùng đọc `checks.ps1`, chạy từng phần hay chạy một lần đều ra **cùng kết quả**, không có hai bản lệch nhau.
+Chạy không kèm tham số chọn phạm vi thì script hiện menu:
+
+| Menu | Tham số tương đương | Chạy gì |
+|---|---|---|
+| 1 | `-Level 1` | Tất cả Level 1 |
+| 2 | `-Level 2` | Tất cả Level 2 |
+| 3 | `-All` | Tất cả tiêu chí |
+| 4 | `-Part 4,6` | Theo phần (Level 1 và mục Level 2 đã chọn của phần đó) |
+| 5 | `-Id '1.1','7.4'` | Đúng các tiêu chí được nêu, bất kể level |
+| Enter | *(không có)* | Phạm vi đồ án: Level 1 và 4.2, 7.12, 3.12, 7.1 |
+
+Kết hợp được, ví dụ `-Part 3 -Level 2`.
 
 ### 2.2 Phần nào có những mục nào
 
@@ -116,7 +127,7 @@ Vì tất cả cùng đọc `checks.ps1`, chạy từng phần hay chạy một 
 | 7 | `7-TLS` | 7.2 đến 7.11, 7.12* | 11 | 7.1* |
 | | | **Tổng** | **32** | 12 theo phạm vi mặc định |
 
-Phần 6 chỉ có mục Manual: `Audit.ps1` của nó chỉ liệt kê hai dòng `MANUAL`, còn `Remediate.ps1` báo "không có gì để sửa tự động". Để xem trạng thái hai mục này dùng `manual\scripts\Check-ManualItems.ps1`.
+Phần 6 chỉ có mục Manual: `Audit.ps1 -Part 6` chỉ liệt kê hai dòng `MANUAL`, còn `Remediate.ps1 -Part 6` báo "không có gì để sửa tự động". Để xem trạng thái hai mục này dùng `manual\scripts\Check-ManualItems.ps1`.
 
 ### 2.3 Thứ tự chạy gợi ý
 
@@ -124,10 +135,10 @@ Phần 6 chỉ có mục Manual: `Audit.ps1` của nó chỉ liệt kê hai dòn
 |---|---|---|
 | 1 | `scripts\00-Setup-Lab.ps1` | Một lần, ngay sau khi cài VM. Chụp snapshot |
 | 2 | `scripts\01-Seed-Baseline.ps1` | *Tùy chọn*: làm yếu cấu hình để có nhiều FAIL. Chỉ dùng trong VM lab |
-| 3 | `scripts\IIS-CIS.ps1 -Mode Audit -Label before` (hoặc `Audit.ps1` từng phần) | Baseline "trước" |
-| 4 | `scripts\IIS-CIS.ps1 -Mode Remediate -Wave ...` (hoặc `Remediate.ps1` từng phần) | Sửa theo đợt, xem §4 |
+| 3 | `Audit.ps1 -Label before` | Baseline "trước" |
+| 4 | `Remediate.ps1 -Wave ...` | Sửa theo đợt, xem §4 |
 | 5 | `manual\scripts\Check-ManualItems.ps1` | Trạng thái 14 mục Manual, làm tay rồi chạy lại |
-| 6 | `scripts\IIS-CIS.ps1 -Mode Audit -Label after` rồi `-Mode Report` | Số liệu "sau" và báo cáo so sánh |
+| 6 | `Audit.ps1 -Label after` rồi `Audit.ps1 -BeforeCsv ... -AfterCsv ...` | Số liệu "sau" và báo cáo so sánh |
 
 `00-Setup-Lab.ps1` và `01-Seed-Baseline.ps1` **không** thuộc quy trình CIS, chỉ để chuẩn bị môi trường thử nghiệm. Đừng chạy chúng trên máy thật. Hai file này, cùng với `Check-ManualItems.ps1`, mới được kiểm tra cú pháp (riêng `Check-ManualItems.ps1` đã chạy thử với giả lập); chưa chạy trên VM thật.
 
@@ -152,43 +163,42 @@ Kết quả được ghi vào `automation\out\` (mọi script dùng chung thư m
 
 ## 4. Cách chạy
 
-### 4.1 Chạy một lần cả 7 phần (`scripts\IIS-CIS.ps1`)
+### 4.1 Chạy cả 7 phần
 
 ```powershell
-Set-Location C:\run\automation\scripts
+Set-Location C:\run\automation
 
 # Bước 1: audit baseline (chỉ đọc)
-.\IIS-CIS.ps1 -Mode Audit -Label before
+.\Audit.ps1 -Label before
 
 # Bước 2: thử "chạy khô" (không sửa gì), rồi sửa theo đợt, kiểm tra site sau mỗi đợt
-.\IIS-CIS.ps1 -Mode Remediate -Wave 1 -WhatIf
-.\IIS-CIS.ps1 -Mode Remediate -Wave 1 -Force -Label after-w1     # rủi ro thấp, không hỏi
-.\IIS-CIS.ps1 -Mode Remediate -Wave 2 -Label after-w2            # trung bình, hỏi y/N từng mục
-.\IIS-CIS.ps1 -Mode Remediate -Wave 3 -Label after-w3            # cao, luôn hỏi y/N từng mục
-Restart-Computer                                                   # cần cho các mục registry (phần 7)
+.\Remediate.ps1 -Wave 1 -WhatIf
+.\Remediate.ps1 -Wave 1 -Force -Label after-w1     # rủi ro thấp, không hỏi
+.\Remediate.ps1 -Wave 2 -Label after-w2            # trung bình, hỏi y/N từng mục
+.\Remediate.ps1 -Wave 3 -Label after-w3            # cao, luôn hỏi y/N từng mục
+Restart-Computer                                    # cần cho các mục registry (phần 7)
 
 # Bước 3: audit lại và so sánh
-.\IIS-CIS.ps1 -Mode Audit -Label after
-.\IIS-CIS.ps1 -Mode Report `
-  -BeforeCsv ..\out\<thư-mục>-before\results.csv `
-  -AfterCsv  ..\out\<thư-mục>-after\results.csv
+.\Audit.ps1 -Label after
+.\Audit.ps1 -BeforeCsv .\out\<thư-mục>-before\results.csv -AfterCsv .\out\<thư-mục>-after\results.csv
 ```
 
 Mở `report.html` trong thư mục `...-compare` vừa tạo. Khi chạy Remediate, script tự sao lưu trước (`appcmd add backup` và `reg export`) và in cách hoàn tác (`appcmd restore backup <tên>`).
 
-### 4.2 Chạy riêng từng phần (ví dụ phần 4)
+### 4.2 Chạy riêng một phần hoặc một mục (ví dụ phần 4)
 
 ```powershell
-Set-Location C:\run\automation\4-RequestFiltering
-.\Audit.ps1                         # chỉ kiểm tra phần 4
-.\Remediate.ps1 -WhatIf             # chạy khô
-.\Remediate.ps1 -Force              # sửa; đợt 3 (4.7) vẫn hỏi y/N
-.\Audit.ps1 -Label after            # kiểm tra lại
+Set-Location C:\run\automation
+.\Audit.ps1 -Part 4                  # chỉ kiểm tra phần 4
+.\Remediate.ps1 -Part 4 -WhatIf      # chạy khô
+.\Remediate.ps1 -Part 4 -Force       # sửa; đợt 3 (4.7) vẫn hỏi y/N
+.\Audit.ps1 -Part 4 -Label after     # kiểm tra lại
+.\Audit.ps1 -Id '4.7'                # chỉ một mục
 ```
 
-`Remediate.ps1` của từng phần mặc định xét cả 3 đợt (`-Wave 1,2,3`) và **hỏi y/N cho từng mục** nếu bạn không thêm `-Force` (đợt 1-2) hoặc `-ForceHighRisk` (đợt 3). Muốn chỉ làm đợt nhẹ: `.\Remediate.ps1 -Wave 1 -Force`.
+`Remediate.ps1` mặc định xét cả 3 đợt (`-Wave 1,2,3`) và **hỏi y/N cho từng mục** nếu bạn không thêm `-Force` (đợt 1-2) hoặc `-ForceHighRisk` (đợt 3). Muốn chỉ làm đợt nhẹ: `.\Remediate.ps1 -Wave 1 -Force`.
 
-Một số phần có thêm tham số riêng:
+Một số mục có thêm tham số riêng của `Remediate.ps1`:
 
 | Phần | Tham số riêng | Dùng cho |
 |---|---|---|
@@ -200,16 +210,17 @@ Một số phần có thêm tham số riêng:
 
 | Tham số | Ý nghĩa |
 |---|---|
-| `-Mode` | (chỉ `IIS-CIS.ps1`) `Audit` (mặc định), `Remediate`, `Report` |
-| `-Wave 1,2,3` | Đợt cần sửa (`IIS-CIS.ps1` bắt buộc khi `Remediate`; `Remediate.ps1` từng phần mặc định cả 3) |
+| `-Part 4,6` | Chỉ chạy các phần này |
+| `-Wave 1,2,3` | (`Remediate.ps1`) đợt cần sửa, mặc định cả 3 |
 | `-Id '1.3','4.2'` | Chỉ chạy các mục này. **Luôn đặt id trong dấu nháy** (xem lưu ý dưới) |
-| `-AllL2` | Thêm tất cả mục L2 Automated vào phạm vi |
+| `-Level 1`, `-Level 2` | Chỉ chạy các mục thuộc level đó |
+| `-All` (hoặc `-AllL2`) | Tất cả tiêu chí |
 | `-Force` | Không hỏi xác nhận cho đợt 1 và 2 |
 | `-ForceHighRisk` | Không hỏi xác nhận cho đợt 3 (cẩn thận) |
 | `-WhatIf` | Chạy khô: kiểm tra và in dự định sửa, không thay đổi gì (báo cáo vẫn được ghi) |
 | `-Label` | Nhãn đặt vào tên thư mục kết quả (`before`, `after`...) |
 | `-OutDir` | Thư mục kết quả (mặc định `automation\out`) |
-| `-BeforeCsv`, `-AfterCsv` | (chỉ `IIS-CIS.ps1 -Mode Report`) file đầu vào |
+| `-BeforeCsv`, `-AfterCsv` | (`Audit.ps1`) chỉ tạo báo cáo so sánh từ hai file này |
 
 **Lưu ý quan trọng về `-Id`:** PowerShell biến `3.10` không có dấu nháy thành số `3.1`, nên `-Id 3.10` sẽ chạy nhầm mục 3.1. Hãy viết `-Id '3.10'` (tương tự `'7.10'`, `'4.10'`). Script luôn in dòng `Checks selected (...)` ngay đầu; hãy nhìn dòng đó để chắc đã chọn đúng mục.
 
@@ -323,12 +334,12 @@ Báo cáo này đáp ứng ý "người đọc thấy thực trạng, mục nào
 | Nhiều dòng `ERROR` ở mục nhóm 3 (`system.web`) | Chưa cài `Web-Asp-Net45`; cài rồi chạy lại |
 | `FixError: ... no HTTPS binding` (2.6) | Site cần có HTTPS binding trước (xem `..\manual\HuongDan_CIS_IIS10.md` §1.2, hoặc chạy lại `00-Setup-Lab.ps1`) |
 | `FixError: -LogDir ... is on the system drive` (5.1) | Truyền `-LogDir` trỏ sang ổ khác, ví dụ `-LogDir E:\IISLogs` |
-| Site trả 404.7 sau 4.7 | Thêm đuôi file cần dùng vào `-AllowedExtensions`. Với trang gốc `/` không đuôi: **chưa kiểm chứng**, test trên VM |
+| Site trả 404.7 sau 4.7 | Thêm đuôi file cần dùng vào `-AllowedExtensions`. Trang gốc `/` và URL không đuôi cần có `'.'` trong danh sách (mặc định đã có; **chưa kiểm chứng** trên VM). Nếu 4.7 đã sửa rồi, chạy lại Remediate sẽ bỏ qua vì mục đã PASS: thêm `.` bằng tay trong IIS Manager > Request Filtering > File Name Extensions > Allow File Name Extension |
 | Site trả 401/403 sau 1.6 | Cấp quyền đọc thư mục web cho `IIS AppPool\<tên pool>` |
 | Script dừng ở dòng "apply fix? (y/N)" | Đó là bước xác nhận. Dùng `-Force` (đợt 1-2) hoặc `-ForceHighRisk` (đợt 3) khi chạy không tương tác |
 | Báo lỗi "running scripts is disabled" hoặc file bị chặn | Làm bước 4 ở §3: `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force` và `Unblock-File` |
 | Gõ `-Id 3.10` nhưng thấy chạy mục 3.1 | Quên dấu nháy; viết `-Id '3.10'`. Xem dòng `Checks selected (...)` để kiểm tra |
-| `Remediate.ps1` của một phần hỏi y/N liên tục | Đúng thiết kế khi không có `-Force`/`-ForceHighRisk`; thêm cờ đó nếu muốn chạy không hỏi |
+| `Remediate.ps1` hỏi y/N liên tục | Đúng thiết kế khi không có `-Force`/`-ForceHighRisk`; thêm cờ đó nếu muốn chạy không hỏi |
 | Báo "REBOOT REQUIRED" | Khởi động lại VM trước khi audit lại các mục nhóm 7 |
 | Muốn hoàn tác | `appcmd restore backup <tên in ra>`; registry: `reg import` file `.reg` trong `out\backup`; hoặc quay snapshot VM |
 

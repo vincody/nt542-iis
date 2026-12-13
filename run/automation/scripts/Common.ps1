@@ -1,7 +1,7 @@
 <#
   Common.ps1 - shared engine for the CIS Microsoft IIS 10 Benchmark v1.2.1 scripts.
-  Not run by itself. It is dot-sourced by every Audit.ps1 / Remediate.ps1 in the part folders
-  and by IIS-CIS.ps1 (the one-shot runner). Check definitions live in <part>\checks.ps1.
+  Not run by itself. It is dot-sourced by ..\Audit.ps1 and ..\Remediate.ps1.
+  Check definitions live in ..\checks\<part>\<id>-<name>.ps1 (one file per criterion).
   File is ASCII only on purpose (no encoding problems on Windows PowerShell 5.1).
 #>
 $ErrorActionPreference = 'Stop'
@@ -81,6 +81,54 @@ function Set-SchannelValue {
   param([string]$SubPath, [string]$Name, [int]$Value)
   $k = [Microsoft.Win32.Registry]::LocalMachine.CreateSubKey("$SchannelRoot\$SubPath")
   try { $k.SetValue($Name, $Value, [Microsoft.Win32.RegistryValueKind]::DWord) } finally { $k.Close() }
+}
+
+# used by the forms authentication checks (2.3, 2.4, 2.5)
+$IsForms = { param($p) "$(Get-Cfg 'system.web/authentication' 'mode' $p.PSPath)" -eq 'Forms' }
+
+# asked only when no -Part / -Level / -Id / -All was given
+function Read-RunSelection {
+  Write-Host ''
+  Write-Host 'Chon pham vi chay:' -ForegroundColor Cyan
+  Write-Host '  1) Tat ca Level 1'
+  Write-Host '  2) Tat ca Level 2'
+  Write-Host '  3) Tat ca tieu chi'
+  Write-Host '  4) Theo phan (1-7)'
+  Write-Host '  5) Tieu chi chi dinh (vi du 1.1,7.4)'
+  Write-Host '  Enter) Pham vi do an (Level 1 + cac muc Level 2 da chon)'
+  while ($true) {
+    switch ("$(Read-Host 'Lua chon')".Trim()) {
+      ''  { return @{} }
+      '1' { return @{ Level = 1 } }
+      '2' { return @{ Level = 2 } }
+      '3' { return @{ All = $true } }
+      '4' {
+        $v = @("$(Read-Host 'Phan (1-7, cach nhau bang dau phay)')" -split '[,\s]+' | Where-Object { $_ })
+        if ($v.Count -gt 0 -and @($v | Where-Object { $_ -notmatch '^[1-7]$' }).Count -eq 0) { return @{ Part = [int[]]$v } }
+      }
+      '5' {
+        $v = @("$(Read-Host 'Ma tieu chi (cach nhau bang dau phay)')" -split '[,\s]+' | Where-Object { $_ })
+        if ($v.Count -gt 0 -and @($v | Where-Object { $_ -notmatch '^[1-7]\.\d{1,2}$' }).Count -eq 0) { return @{ Id = [string[]]$v } }
+      }
+    }
+    Write-Host 'Lua chon khong hop le, nhap lai.' -ForegroundColor Yellow
+  }
+}
+
+function Get-CheckFiles {
+  param([string]$Root, [int[]]$Part)
+  Get-ChildItem -Path $Root -Directory |
+    Where-Object { -not $Part -or ($Part -contains [int]$_.Name.Split('-')[0]) } |
+    Sort-Object Name |
+    ForEach-Object { Get-ChildItem -Path $_.FullName -Filter *.ps1 }
+}
+
+function Get-RunLabel {
+  param([string]$Mode, [int[]]$Part, [string]$Label)
+  $l = $Mode
+  if ($Part) { $l = 'part' + ($Part -join '-') + "-$Mode" }
+  if ($Label) { $l += "-$Label" }
+  $l
 }
 
 # ---------------------------------------------------------------- generic check engines
@@ -211,7 +259,7 @@ function New-HtmlReport {
   else {
     [void]$sb.AppendLine('<table><tr><th>ID</th><th>Check</th><th>Target</th><th>Finding</th><th>Wave</th><th>Suggested fix</th><th>Command</th></tr>')
     foreach ($r in $todo) {
-      $cmd = ".\IIS-CIS.ps1 -Mode Remediate -Wave $($r.Wave) -Id $($r.Id) -Label after"
+      $cmd = ".\Remediate.ps1 -Wave $($r.Wave) -Id '$($r.Id)'"
       [void]$sb.AppendLine("<tr><td>$(ConvertTo-HtmlText $r.Id)</td><td>$(ConvertTo-HtmlText $r.Title)</td><td>$(ConvertTo-HtmlText $r.Target)</td><td class=""$(& $final $r)"">$(ConvertTo-HtmlText $r.Detail)</td><td>$(ConvertTo-HtmlText $r.Wave)</td><td>$(ConvertTo-HtmlText $r.FixHint)</td><td><code>$(ConvertTo-HtmlText $cmd)</code></td></tr>")
     }
     [void]$sb.AppendLine('</table>')
@@ -245,10 +293,10 @@ function Write-Summary {
   }
 }
 
-# ---------------------------------------------------------------- Report mode (no IIS needed)
+# ---------------------------------------------------------------- before/after report (no IIS needed)
 function Invoke-CisReport {
   param([string]$BeforeCsv, [string]$AfterCsv, [string]$OutDir = '.\out')
-  if (-not $BeforeCsv) { throw '-Mode Report needs -BeforeCsv (and usually -AfterCsv)' }
+  if (-not $BeforeCsv) { throw 'The before/after report needs -BeforeCsv (and usually -AfterCsv)' }
   $b = @(Import-Csv -Path $BeforeCsv)
   $a = @()
   if ($AfterCsv) { $a = @(Import-Csv -Path $AfterCsv) }
@@ -267,8 +315,10 @@ function Invoke-CisReport {
 
 # ---------------------------------------------------------------- Audit / Remediate engine
 function Test-InScope {
-  param($Item, [string[]]$Id, [bool]$AllL2)
-  if ($Id -and ($Id -notcontains $Item.Id)) { return $false }
+  param($Item, [string[]]$Id, [bool]$AllL2, [int[]]$Level)
+  if ($Level -and ($Level -notcontains $Item.Level)) { return $false }
+  if ($Id) { return ($Id -contains $Item.Id) }      # an id you name runs whatever its level
+  if ($Level) { return $true }
   return (($Item.Level -eq 1) -or $AllL2 -or ($DefaultL2 -contains $Item.Id))
 }
 
@@ -288,6 +338,7 @@ function Invoke-CisRun {
     [int[]]$Wave,
     [string[]]$Id,
     [switch]$AllL2,
+    [int[]]$Level,
     [switch]$Force,
     [switch]$ForceHighRisk,
     [string]$Label = '',
@@ -304,7 +355,7 @@ function Invoke-CisRun {
     $known = @($all | ForEach-Object { $_.Id }) + @($manualAll | ForEach-Object { $_.Id })
     foreach ($x in $Id) { if ($known -notcontains $x) { Write-Warning "Id '$x' is not part of this run." } }
   }
-  $selected = @($all | Where-Object { Test-InScope $_ $Id $AllL2.IsPresent } | Sort-Object { Get-IdSortKey $_ })
+  $selected = @($all | Where-Object { Test-InScope $_ $Id $AllL2.IsPresent $Level } | Sort-Object { Get-IdSortKey $_ })
   Write-Host ('Checks selected (' + $selected.Count + '): ' + (($selected | ForEach-Object { $_.Id }) -join ', ')) -ForegroundColor Cyan
   if ($Id) { Write-Host "Ids you passed: $($Id -join ', ')  (PowerShell turns an unquoted 3.10 into 3.1: write -Id '3.10')" -ForegroundColor DarkGray }
 
@@ -381,7 +432,7 @@ function Invoke-CisRun {
 
   # manual items: listed so the report covers every check of the part
   foreach ($m in $manualAll) {
-    if (-not (Test-InScope $m $Id $AllL2.IsPresent)) { continue }
+    if (-not (Test-InScope $m $Id $AllL2.IsPresent $Level)) { continue }
     $rows.Add([pscustomobject]@{
         Id = $m.Id; Title = $m.Title; Level = $m.Level; Wave = 0; Target = '-'
         Before = 'MANUAL'; After = ''; Action = ''; Detail = 'Manual item: follow HuongDan_CIS_IIS10.md'; FixHint = 'Manual steps in HuongDan_CIS_IIS10.md'

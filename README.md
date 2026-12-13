@@ -15,8 +15,9 @@ Hãy **vào các thư mục `scripts` và đọc kỹ file hướng dẫn `.md` 
 
 | Bạn muốn | Vào thư mục | Đọc file |
 |---|---|---|
-| Chạy tự động (audit, sửa theo đợt, báo cáo) | [`run/automation/scripts`](run/automation/scripts) | [`run/automation/TuDongHoa_CIS_IIS10.md`](run/automation/TuDongHoa_CIS_IIS10.md) |
+| Chạy tự động (audit, sửa theo đợt, báo cáo) | [`run/automation`](run/automation) | [`run/automation/TuDongHoa_CIS_IIS10.md`](run/automation/TuDongHoa_CIS_IIS10.md) |
 | Làm thủ công 14 mục Manual, xem hướng dẫn từng tiêu chí | [`run/manual/scripts`](run/manual/scripts) | [`run/manual/HuongDan_CIS_IIS10.md`](run/manual/HuongDan_CIS_IIS10.md) |
+| Chạy lên EC2 Windows Server bằng Ansible | [`ansible`](ansible) | [`ansible/README.md`](ansible/README.md) |
 | Hiểu toàn bộ kế hoạch và phân tích | thư mục gốc | [`BaoCao_CIS_IIS10.md`](BaoCao_CIS_IIS10.md) |
 
 ---
@@ -41,8 +42,9 @@ Benchmark có **55 tiêu chí** (40 Level 1, 15 Level 2), chia **7 nhóm**. Theo
 | [`run/manual/HuongDan_CIS_IIS10.md`](run/manual/HuongDan_CIS_IIS10.md) | **Hướng dẫn từng tiêu chí**: cách kiểm tra, sửa, các bước thủ công cho 14 mục Manual |
 | [`run/manual/scripts/Check-ManualItems.ps1`](run/manual/scripts) | Xem trạng thái 14 mục Manual (**chỉ đọc**) |
 | [`run/automation/TuDongHoa_CIS_IIS10.md`](run/automation/TuDongHoa_CIS_IIS10.md) | **Hướng dẫn chạy tự động**: cách chạy, tham số, đọc kết quả, xử lý sự cố |
-| [`run/automation/scripts/`](run/automation/scripts) | `00-Setup-Lab.ps1` (dựng lab), `01-Seed-Baseline.ps1` (tùy chọn, làm yếu cấu hình), `IIS-CIS.ps1` (chạy một lần cả 7 phần), `Common.ps1` (bộ máy dùng chung) |
-| `run/automation/1-Basic` ... `7-TLS` | Mỗi phần 1 đến 7 của benchmark có thư mục riêng với `Audit.ps1`, `Remediate.ps1`, `checks.ps1` |
+| [`run/automation/Audit.ps1`](run/automation/Audit.ps1), [`Remediate.ps1`](run/automation/Remediate.ps1) | Hai file để chạy: kiểm tra và sửa, theo cả 7 phần, một phần (`-Part`) hoặc một mục (`-Id`) |
+| [`run/automation/scripts/`](run/automation/scripts) | `00-Setup-Lab.ps1` (dựng lab), `01-Seed-Baseline.ps1` (tùy chọn, làm yếu cấu hình), `Common.ps1` (bộ máy dùng chung) |
+| [`run/automation/checks/`](run/automation/checks) | 55 file nhỏ, mỗi tiêu chí một file, chia theo 7 phần của benchmark |
 
 ## Thuật ngữ: Audit, Remediate, checks
 
@@ -50,7 +52,7 @@ Benchmark có **55 tiêu chí** (40 Level 1, 15 Level 2), chia **7 nhóm**. Theo
 |---|---|---|
 | **Audit** (`Audit.ps1`) | Kiểm tra, đánh giá: chỉ **đọc** cấu hình và so với khuyến nghị CIS, ra `PASS` hoặc `FAIL` | **Không** |
 | **Remediate** (`Remediate.ps1`) | Khắc phục: **sửa** các mục `FAIL`, rồi kiểm tra lại ngay | **Có** |
-| **checks** (`checks.ps1`) | "Sách công thức": định nghĩa mỗi tiêu chí kiểm tra và sửa bằng gì. **Không chạy trực tiếp**; `Audit.ps1`, `Remediate.ps1` và `IIS-CIS.ps1` đều đọc file này nên cho cùng kết quả | Không |
+| **checks** (`checks/<phần>/<id>-<tên>.ps1`) | Định nghĩa một tiêu chí kiểm tra và sửa bằng gì. **Không chạy trực tiếp**; `Audit.ps1`, `Remediate.ps1` đọc nó | Không |
 
 Thứ tự đúng: **Audit** (số liệu "trước") → **Remediate** (sửa) → **Audit lại** (số liệu "sau") → **Report** (so sánh).
 
@@ -58,30 +60,30 @@ Việc sửa chia **3 đợt theo mức rủi ro**: đợt 1 (thấp, 23 mục),
 
 ## Cách dùng nhanh (trong VM)
 
-> Đây chỉ là bản tóm tắt. Trước khi chạy, hãy mở thư mục `run/automation/scripts` và đọc [`TuDongHoa_CIS_IIS10.md`](run/automation/TuDongHoa_CIS_IIS10.md) (và [`HuongDan_CIS_IIS10.md`](run/manual/HuongDan_CIS_IIS10.md) cho phần thủ công) để biết đầy đủ thông tin.
+> Đây chỉ là bản tóm tắt. Trước khi chạy, hãy mở thư mục `run/automation` và đọc [`TuDongHoa_CIS_IIS10.md`](run/automation/TuDongHoa_CIS_IIS10.md) (và [`HuongDan_CIS_IIS10.md`](run/manual/HuongDan_CIS_IIS10.md) cho phần thủ công) để biết đầy đủ thông tin.
 
 1. Cài VM **Windows Server 2022 Standard (Desktop Experience)**, thêm đĩa ảo thứ hai (D:), **chụp snapshot**.
 2. Chép thư mục `run` vào VM, mở **PowerShell as Administrator**:
 
 ```powershell
-Set-Location C:\run\automation\scripts
+Set-Location C:\run\automation
 Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
 Get-ChildItem C:\run -Recurse -Filter *.ps1 | Unblock-File
 
-.\00-Setup-Lab.ps1                                  # dựng lab (một lần), rồi chụp snapshot
-.\01-Seed-Baseline.ps1                              # tùy chọn: tạo baseline nhiều FAIL (chỉ trong VM)
+.\scripts\00-Setup-Lab.ps1                                  # dựng lab (một lần), rồi chụp snapshot
+.\scripts\01-Seed-Baseline.ps1                              # tùy chọn: tạo baseline nhiều FAIL (chỉ trong VM)
 
-.\IIS-CIS.ps1 -Mode Audit -Label before             # 1) kiểm tra "trước"
-.\IIS-CIS.ps1 -Mode Remediate -Wave 1 -WhatIf       # xem trước, không sửa gì
-.\IIS-CIS.ps1 -Mode Remediate -Wave 1 -Force        # 2) sửa theo đợt, kiểm tra site sau mỗi đợt
-.\IIS-CIS.ps1 -Mode Remediate -Wave 2
-.\IIS-CIS.ps1 -Mode Remediate -Wave 3
+.\Audit.ps1 -Label before             # 1) kiểm tra "trước"
+.\Remediate.ps1 -Wave 1 -WhatIf       # xem trước, không sửa gì
+.\Remediate.ps1 -Wave 1 -Force        # 2) sửa theo đợt, kiểm tra site sau mỗi đợt
+.\Remediate.ps1 -Wave 2
+.\Remediate.ps1 -Wave 3
 Restart-Computer                                    # cần cho các mục registry (nhóm 7)
 
-.\IIS-CIS.ps1 -Mode Audit -Label after              # 3) kiểm tra "sau"
+.\Audit.ps1 -Label after              # 3) kiểm tra "sau"
 ```
 
-Muốn làm riêng một phần (ví dụ phần 4): `Set-Location C:\run\automation\4-RequestFiltering` rồi chạy `.\Audit.ps1` và `.\Remediate.ps1`.
+Chạy `.\Audit.ps1` hoặc `.\Remediate.ps1` không kèm tham số chọn phạm vi sẽ hiện menu (nhấn Enter để chạy phạm vi đồ án). Chọn thẳng bằng `-Level 1`, `-Level 2`, `-All`, `-Part 4` hoặc `-Id '1.1','7.4'`.
 
 Các mục Manual: chạy `run\manual\scripts\Check-ManualItems.ps1` để biết mục nào còn `TODO`, làm thủ công theo `HuongDan_CIS_IIS10.md`, rồi chạy lại để xác nhận `DONE`.
 

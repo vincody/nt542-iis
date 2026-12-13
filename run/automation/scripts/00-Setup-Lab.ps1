@@ -53,4 +53,4 @@ if (-not (Get-Website -Name 'FtpLab' -ErrorAction SilentlyContinue)) {
 } else { Write-Host 'FTP site FtpLab already exists' }
 
 Write-Host ''
-Write-Host 'Lab is ready. Take a VM snapshot now. Next: 01-Seed-Baseline.ps1 (optional), then IIS-CIS.ps1 -Mode Audit -Label before' -ForegroundColor Green
+Write-Host 'Lab is ready. Take a VM snapshot now. Next: 01-Seed-Baseline.ps1 (optional), then ..\Audit.ps1 -Label before' -ForegroundColor Green

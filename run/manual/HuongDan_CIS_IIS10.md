@@ -1,6 +1,6 @@
 # Hướng dẫn chi tiết: 55 tiêu chí CIS Microsoft IIS 10 Benchmark v1.2.1
 
-> Nguồn: `CIS_Microsoft_IIS_10_Benchmark_v1.2.1.pdf` (17-07-2023). Môi trường: **Windows Server 2022 (Desktop Experience) + IIS 10**, 1 máy ảo.
+> Nguồn: `tai-lieu/CIS_Microsoft_IIS_10_Benchmark_v1.2.1.pdf` (17-07-2023). Môi trường: **Windows Server 2022 (Desktop Experience) + IIS 10**, 1 máy ảo.
 >
 > **Trạng thái kiểm chứng:** các script trong file này mới được **kiểm tra cú pháp** bằng bộ phân tích PowerShell. **Chưa chạy trên một máy IIS thật**, nên cần thử trên VM (đã snapshot) trước khi tin. Các chỗ tôi chưa chắc được ghi rõ là *chưa kiểm chứng*.
 
@@ -56,29 +56,31 @@ run\
 │   └── scripts\
 │       └── Check-ManualItems.ps1         xem trạng thái 14 mục Manual (chỉ đọc)
 └── automation\
-    ├── TuDongHoa_CIS_IIS10.md            (hướng dẫn chạy tự động)
-    ├── scripts\
-    │   ├── 00-Setup-Lab.ps1              dựng lab
-    │   ├── 01-Seed-Baseline.ps1          (tùy chọn) làm yếu cấu hình để có baseline
-    │   ├── IIS-CIS.ps1                   chạy MỘT LẦN cả 7 phần: audit / remediate / report
-    │   └── Common.ps1                    bộ máy dùng chung (không chạy trực tiếp)
-    ├── 1-Basic\             Audit.ps1  Remediate.ps1  checks.ps1
-    ├── 2-AuthN-AuthZ\       Audit.ps1  Remediate.ps1  checks.ps1
-    ├── 3-ASPNET\            Audit.ps1  Remediate.ps1  checks.ps1
-    ├── 4-RequestFiltering\  Audit.ps1  Remediate.ps1  checks.ps1
-    ├── 5-Logging\           Audit.ps1  Remediate.ps1  checks.ps1
-    ├── 6-FTP\               Audit.ps1  Remediate.ps1  checks.ps1
-    └── 7-TLS\               Audit.ps1  Remediate.ps1  checks.ps1
+    ├── TuDongHoa_CIS_IIS10.md             hướng dẫn chạy
+    ├── Audit.ps1                          kiểm tra (chỉ đọc): gọi các file nhỏ trong checks\
+    ├── Remediate.ps1                      sửa: gọi các file nhỏ trong checks\
+    ├── checks\                            mỗi tiêu chí một file (55 file)
+    │   ├── 1-Basic\             1.1 ... 1.7
+    │   ├── 2-AuthN-AuthZ\       2.1 ... 2.8
+    │   ├── 3-ASPNET\            3.1 ... 3.12
+    │   ├── 4-RequestFiltering\  4.1 ... 4.11
+    │   ├── 5-Logging\           5.1 ... 5.3
+    │   ├── 6-FTP\               6.1, 6.2
+    │   └── 7-TLS\               7.1 ... 7.12
+    └── scripts\
+        ├── 00-Setup-Lab.ps1               dựng lab (một lần)
+        ├── 01-Seed-Baseline.ps1           (tùy chọn) làm yếu cấu hình để có baseline
+        └── Common.ps1                     bộ máy dùng chung (không chạy trực tiếp)
 ```
 
-Các thư mục `1-Basic` ... `7-TLS` ứng với **§3 đến §9** của file này (Nhóm 1 đến Nhóm 7 của benchmark): mỗi phần có `Audit.ps1` (chỉ kiểm tra) và `Remediate.ps1` (sửa), giống các khối Audit/Remediate trong từng tiêu chí bên dưới nhưng chạy cho cả phần một lần. `checks.ps1` là nơi định nghĩa các tiêu chí, không chạy trực tiếp.
+Các thư mục `checks\1-Basic` ... `checks\7-TLS` ứng với **§3 đến §9** của file này (Nhóm 1 đến Nhóm 7 của benchmark), mỗi tiêu chí một file. Chạy bằng `Audit.ps1` (chỉ kiểm tra) hoặc `Remediate.ps1` (sửa), thêm `-Part` cho cả phần hay `-Id` cho từng tiêu chí.
 
 | Bạn muốn | Chạy file | Ghi chú |
 |---|---|---|
 | Dựng lab (IIS, 2 site, HTTPS, FTP) | `automation\scripts\00-Setup-Lab.ps1` | Thay cho các lệnh ở §1.1 và §1.2 bên dưới |
 | Làm yếu cấu hình để có "trước" nhiều FAIL | `automation\scripts\01-Seed-Baseline.ps1` | Tùy chọn, thay cho §1.3. Chỉ dùng trong VM lab |
-| Kiểm tra / sửa **cả 7 phần** một lần | `automation\scripts\IIS-CIS.ps1` | Xem `..\automation\TuDongHoa_CIS_IIS10.md` |
-| Kiểm tra / sửa **một phần** (ví dụ phần 4) | `automation\4-RequestFiltering\Audit.ps1` và `Remediate.ps1` | Cùng bộ định nghĩa với script chạy một lần |
+| Kiểm tra / sửa **cả 7 phần** | `automation\Audit.ps1`, `automation\Remediate.ps1` | Xem `..\automation\TuDongHoa_CIS_IIS10.md` |
+| Kiểm tra / sửa **một phần** (ví dụ phần 4) | `Audit.ps1 -Part 4`, `Remediate.ps1 -Part 4` | Một tiêu chí: `-Id '4.7'` |
 | Xem trạng thái các mục **Manual** | `manual\scripts\Check-ManualItems.ps1` | Chạy **trước và sau** khi làm thủ công, giữ kết quả làm bằng chứng |
 
 Với 14 mục Manual: chạy `Check-ManualItems.ps1` để biết mục nào còn `TODO`, **làm thủ công** theo các bước trong §3–§9 bên dưới, rồi chạy lại script để xác nhận chuyển sang `DONE`. Script chỉ đọc, không sửa gì. Mục `REVIEW` (2.2, 4.1) cần bạn tự quyết định vì giá trị phụ thuộc ứng dụng.
@@ -1374,7 +1376,7 @@ foreach ($p in Get-IisPaths) {
 
 ```powershell
 $f = 'system.webServer/security/requestFiltering/fileExtensions'
-$Allow = '.html','.htm','.css','.js','.png','.jpg','.jpeg','.gif','.ico','.svg','.txt','.woff','.woff2','.aspx','.asp'
+$Allow = '.','.html','.htm','.css','.js','.png','.jpg','.jpeg','.gif','.ico','.svg','.txt','.woff','.woff2','.aspx','.asp'
 
 foreach ($ext in $Allow) {
   $exists = Get-WebConfiguration -PSPath $AppHostPath -Filter "$f/add[@fileExtension='$ext']"

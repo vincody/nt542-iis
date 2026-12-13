@@ -1,0 +1,68 @@
+---
+# Scope menu. Skipped when a scope was given with -e, or with -e cis_menu=false.
+- name: Choose the scope
+  when:
+    - cis_menu | bool
+    - not (cis_part or cis_level or cis_id or cis_all | bool)
+  run_once: true
+  block:
+    - name: Menu
+      ansible.builtin.pause:
+        prompt: |
+
+          Chon pham vi chay:
+            1) Tat ca Level 1
+            2) Tat ca Level 2
+            3) Tat ca tieu chi
+            4) Theo phan (1-7)
+            5) Tieu chi chi dinh (vi du 1.1,7.4)
+            Enter) Pham vi do an (Level 1 + cac muc Level 2 da chon)
+          Lua chon
+      register: cis_choice
+
+    - name: Check the choice
+      ansible.builtin.assert:
+        that: cis_choice.user_input | trim in ['', '1', '2', '3', '4', '5']
+        fail_msg: "Lua chon khong hop le: {{ cis_choice.user_input }}"
+        quiet: true
+
+    - name: Ask for the parts or ids
+      ansible.builtin.pause:
+        prompt: "{{ 'Phan (1-7, cach nhau bang dau phay)' if cis_choice.user_input | trim == '4' else 'Ma tieu chi (cach nhau bang dau phay)' }}"
+      register: cis_detail
+      when: cis_choice.user_input | trim in ['4', '5']
+
+    - name: Check the parts or ids
+      ansible.builtin.assert:
+        that:
+          - cis_values | length > 0
+          - cis_values | reject('match', cis_pattern) | list | length == 0
+        fail_msg: "Gia tri khong hop le: {{ cis_detail.user_input }}"
+        quiet: true
+      vars:
+        cis_values: "{{ cis_detail.user_input | regex_findall('[^, ]+') }}"
+        cis_pattern: "{{ '^[1-7]$' if cis_choice.user_input | trim == '4' else '^[1-7][.][0-9]{1,2}$' }}"
+      when: cis_choice.user_input | trim in ['4', '5']
+
+- name: Apply the menu choice
+  when: cis_choice.user_input is defined
+  block:
+    - name: Level
+      ansible.builtin.set_fact:
+        cis_level: ["{{ cis_choice.user_input | trim | int }}"]
+      when: cis_choice.user_input | trim in ['1', '2']
+
+    - name: Everything
+      ansible.builtin.set_fact:
+        cis_all: true
+      when: cis_choice.user_input | trim == '3'
+
+    - name: Parts
+      ansible.builtin.set_fact:
+        cis_part: "{{ cis_detail.user_input | regex_findall('[^, ]+') | map('int') | list }}"
+      when: cis_choice.user_input | trim == '4'
+
+    - name: Ids
+      ansible.builtin.set_fact:
+        cis_id: "{{ cis_detail.user_input | regex_findall('[^, ]+') }}"
+      when: cis_choice.user_input | trim == '5'

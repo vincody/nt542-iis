@@ -1,0 +1,20 @@
+---
+# Shared by remediate.yml and cis.yml
+- name: Remediate
+  ansible.builtin.include_tasks: run-cis.yml
+  vars:
+    cis_script: Remediate.ps1
+    # Ansible cannot answer y/N prompts: -Force always, wave 3 only with cis_high_risk
+    cis_options:
+      Wave: "{{ (cis_waves + ([3] if cis_high_risk | bool else [])) | map('int') | reject('equalto', 3 if not cis_high_risk | bool else 0) | unique | list }}"
+      Force: true
+      ForceHighRisk: "{{ cis_high_risk | bool }}"
+      WhatIf: "{{ not (cis_apply | bool) }}"
+      LogDir: "{{ cis_log_dir }}"
+
+- name: Reboot for the SCHANNEL changes
+  ansible.windows.win_reboot:
+  when:
+    - cis_apply | bool
+    - cis_reboot | bool
+    - "'REBOOT REQUIRED' in cis_run.host_out"

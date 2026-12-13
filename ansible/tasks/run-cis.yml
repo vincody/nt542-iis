@@ -1,0 +1,79 @@
+---
+# Copies run/automation to the server, runs cis_script with cis_options, brings the reports back.
+- name: Create remote folders
+  ansible.windows.win_file:
+    path: "{{ item }}"
+    state: directory
+  loop:
+    - "{{ cis_remote_dir }}"
+    - "{{ cis_remote_out }}"
+
+- name: Copy the CIS scripts
+  ansible.windows.win_copy:
+    src: "{{ playbook_dir }}/../run/automation/{{ item }}"
+    dest: "{{ cis_remote_dir }}\\"
+  loop:
+    - Audit.ps1
+    - Remediate.ps1
+    - checks
+    - scripts
+
+- name: Build the script options
+  ansible.builtin.set_fact:
+    cis_run_dir: "{{ cis_remote_out }}\\{{ lookup('pipe', 'date +%Y%m%d-%H%M%S') }}"
+    cis_scope: >-
+      {{ ({'Part': cis_part} if cis_part else {})
+         | combine({'Level': cis_level} if cis_level else {})
+         | combine({'Id': cis_id} if cis_id else {})
+         | combine({'All': true} if cis_all | bool else {}) }}
+
+- name: "Run {{ cis_script }}"
+  ansible.windows.win_powershell:
+    script: |
+      param($Path, $Options)
+      $ErrorActionPreference = 'Stop'
+      $splat = @{}
+      foreach ($key in $Options.Keys) { $splat[$key] = $Options[$key] }
+      & $Path @splat
+      # short table for the screen
+      $Ansible.Result = & (Join-Path (Split-Path $Path) 'scripts\Format-Summary.ps1') -OutDir $splat.OutDir
+    parameters:
+      Path: "{{ cis_remote_dir }}\\{{ cis_script }}"
+      Options: >-
+        {{ (cis_scope if cis_scope else {'Default': true})
+           | combine(cis_options)
+           | combine({'OutDir': cis_run_dir, 'Label': cis_label}) }}
+  register: cis_run
+
+- name: Show the full script output (only with -e cis_verbose=true)
+  ansible.builtin.debug:
+    msg: "{{ cis_run.host_out.splitlines() }}"
+  when: cis_verbose | default(false) | bool
+
+- name: List the report files
+  ansible.windows.win_find:
+    paths: "{{ cis_run_dir }}"
+    patterns: ['results.csv', 'results.json', 'report.html']
+    recurse: true
+  register: cis_reports
+
+- name: Fetch the reports to ansible/results
+  ansible.builtin.fetch:
+    src: "{{ item.path }}"
+    dest: "{{ playbook_dir }}/results/{{ inventory_hostname }}/{{ item.path | ansible.builtin.win_dirname | ansible.builtin.win_basename }}/"
+    flat: true
+  loop: "{{ cis_reports.files }}"
+  loop_control:
+    label: "{{ item.filename }}"
+
+# pause prints the text as it is (colours, no JSON quoting)
+- name: Result
+  ansible.builtin.pause:
+    seconds: 1
+    prompt: |
+
+      {{ cis_script | replace('.ps1', '') | upper }} - {{ inventory_hostname }}
+
+      {{ cis_run.result }}
+
+      Bao cao: ansible/results/{{ inventory_hostname }}/{{ cis_reports.files[0].path | ansible.builtin.win_dirname | ansible.builtin.win_basename if cis_reports.files else '(khong co)' }}/report.html

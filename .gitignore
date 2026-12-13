@@ -12,3 +12,7 @@ CIS_Microsoft_IIS_10_Benchmark_v1.2.1.pdf
 out/
 **/out/
 *.bak
+
+# Ansible: real inventory (server IP) and fetched reports
+ansible/inventory.ini
+ansible/results/

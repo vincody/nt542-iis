@@ -1,0 +1,13 @@
+---
+# Preview by default. Add -e cis_apply=true to really change the server.
+- name: CIS IIS 10 remediate
+  hosts: iis
+  gather_facts: false
+  vars_files:
+    - vars.yml
+  tasks:
+    - name: Scope
+      ansible.builtin.include_tasks: tasks/menu.yml
+
+    - name: Remediate
+      ansible.builtin.include_tasks: tasks/remediate.yml
